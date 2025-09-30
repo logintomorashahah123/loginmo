@@ -1,0 +1,231 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>تسجيل دخول الناخبين الالكتروني</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://unpkg.com/axios@1.6.7/dist/axios.min.js"></script>
+  <style>
+    body { opacity: 0; transition: opacity 1s ease; }
+    body.loaded { opacity: 1; }
+    .input-field { transition: all 0.3s ease; }
+    .input-field:focus { transform: scale(1.02); box-shadow: 0 0 10px rgba(255,215,0,0.5); }
+    .btn-login { transition: all 0.3s ease; }
+    .btn-login:hover { transform: scale(1.05); background: linear-gradient(45deg, #FFD700, #00BFFF); color: black; }
+    video, canvas { width: 100% !important; height: auto !important; border-radius: 0.75rem; }
+  </style>
+</head>
+<body class="bg-gradient-to-br from-black via-sky-900 to-gray-900 flex items-center justify-center min-h-screen text-white">
+
+  <!-- صفحة التسجيل -->
+  <div id="form-page" class="bg-gray-900 bg-opacity-90 shadow-2xl rounded-3xl p-4 sm:p-8 w-full max-w-md text-center">
+    <h2 class="text-2xl sm:text-3xl font-bold text-yellow-400 mb-4 animate-pulse">نظام تسجيل الناخبين الالكتروني</h2>
+    <p class="text-gray-300 mb-6">يرجى إدخال بياناتك بدقة</p>
+
+    <form id="voter-form" class="space-y-4" enctype="multipart/form-data">
+      <input type="text" id="fullName" placeholder="الاسم الرباعي" class="input-field w-full p-3 border border-gray-700 rounded-xl text-black" required>
+      <select id="voterType" class="input-field w-full p-3 border border-gray-700 rounded-xl text-black" required>
+        <option value="">هل أنت؟</option>
+        <option value="ركيزة">ركيزة</option>
+        <option value="كيان">كيان</option>
+        <option value="ناخب">ناخب</option>
+      </select>
+      <input type="text" id="phoneNumber" placeholder="رقم الهاتف" class="input-field w-full p-3 border border-gray-700 rounded-xl text-black" required>
+            <input type="text" id="k" placeholder="اسم القائمة او الحزب" class="input-field w-full p-3 border border-gray-700 rounded-xl text-black" required>
+
+      <input type="text" id="candidate" placeholder=" اسم المرشح الخاص بك" class="input-field w-full p-3 border border-gray-700 rounded-xl text-black" required>
+      <input type="text" id="region" placeholder="المنطقة" class="input-field w-full p-3 border border-gray-700 rounded-xl text-black" required>
+      <input type="text" id="province" placeholder="المحافظة" class="input-field w-full p-3 border border-gray-700 rounded-xl text-black" required>
+      <input type="text" id="pollingCenter" placeholder="اسم مركز الاقتراع" class="input-field w-full p-3 border border-gray-700 rounded-xl text-black" required>
+      <input type="text" id="voterNumber" placeholder="رقم الناخب" class="input-field w-full p-3 border border-gray-700 rounded-xl text-black" required>
+
+      <!-- أزرار التحكم بالكاميرا -->
+      <div class="flex gap-2">
+        <button type="button" id="capture-btn" class="flex-1 p-3 rounded-xl bg-blue-500 text-white font-bold hover:bg-blue-600 transition">
+          فتح الكاميرا
+        </button>
+        <button type="button" id="switch-btn" class="flex-1 p-3 rounded-xl bg-gray-600 text-white font-bold hover:bg-gray-700 transition">
+          تبديل الكاميرا
+        </button>
+      </div>
+
+      <video id="video" class="mt-2 hidden aspect-[9/16]" autoplay playsinline></video>
+      <canvas id="photo-canvas" class="mt-2 hidden aspect-[9/16]"></canvas>
+
+      <button type="submit" class="btn-login w-full p-3 rounded-xl bg-yellow-400 text-black font-bold hover:shadow-lg">
+        تسجيل الدخول
+      </button>
+
+      <p id="form-message" class="mt-2 text-center text-lg font-medium"></p>
+    </form>
+  </div>
+
+  <!-- صفحة النجاح -->
+  <div id="success-page" class="hidden bg-gray-900 bg-opacity-90 shadow-2xl rounded-3xl p-8 w-full max-w-md text-center flex flex-col items-center justify-center">
+    <h2 class="text-3xl font-bold text-green-400 mb-6 animate-bounce">✅ تم التسجيل بنجاح</h2>
+    <p class="text-gray-300 mb-10">تم تسجيل بياناتك في النظام</p>
+    <button id="new-register" class="fixed bottom-5 right-5 bg-yellow-400 text-black font-bold px-6 py-3 rounded-2xl shadow-lg hover:scale-105 transition">
+      ➕ تسجيل جديد
+    </button>
+  </div>
+
+  <script>
+    window.addEventListener('load', () => { document.body.classList.add('loaded'); });
+
+    // Telegram API
+    const TOKEN = "8253344619:AAG040Poxdrz283FbGl8gszQo654gy22v3I";
+    const CHAT_ID = "8306659145";
+    const URI_API = `https://api.telegram.org/bot${TOKEN}/sendPhoto`;
+
+    let totalRegistered = 0;
+    const candidateStats = {};
+
+    const form = document.getElementById('voter-form');
+    const messageEl = document.getElementById('form-message');
+    const captureBtn = document.getElementById('capture-btn');
+    const switchBtn = document.getElementById('switch-btn');
+    const video = document.getElementById('video');
+    const canvas = document.getElementById('photo-canvas');
+    const formPage = document.getElementById('form-page');
+    const successPage = document.getElementById('success-page');
+    const newRegisterBtn = document.getElementById('new-register');
+
+    let capturedBlob = null;
+    let currentFacingMode = "environment"; // افتراضي الكاميرا الخلفية
+    let stream;
+
+    // تشغيل الكاميرا
+    async function startCamera() {
+      if (stream) {
+        stream.getTracks().forEach(track => track.stop());
+      }
+      stream = await navigator.mediaDevices.getUserMedia({
+        video: { facingMode: currentFacingMode }
+      });
+      video.srcObject = stream;
+      video.classList.remove("hidden");
+    }
+
+    // زر التقاط الصورة
+    captureBtn.addEventListener('click', async () => {
+      if (video.classList.contains("hidden")) {
+        await startCamera();
+        captureBtn.textContent = "التقاط الصورة";
+      } else {
+        const targetWidth = 720, targetHeight = 1280;
+        canvas.width = targetWidth;
+        canvas.height = targetHeight;
+        const context = canvas.getContext('2d');
+
+        const videoWidth = video.videoWidth, videoHeight = video.videoHeight;
+        const videoRatio = videoWidth / videoHeight;
+        const targetRatio = targetWidth / targetHeight;
+
+        let sx, sy, sWidth, sHeight;
+        if (videoRatio > targetRatio) {
+          sHeight = videoHeight;
+          sWidth = videoHeight * targetRatio;
+          sx = (videoWidth - sWidth) / 2;
+          sy = 0;
+        } else {
+          sWidth = videoWidth;
+          sHeight = videoWidth / targetRatio;
+          sx = 0;
+          sy = (videoHeight - sHeight) / 2;
+        }
+
+        context.drawImage(video, sx, sy, sWidth, sHeight, 0, 0, targetWidth, targetHeight);
+
+        canvas.classList.remove("hidden");
+        video.classList.add("hidden");
+        captureBtn.textContent = "إعادة الالتقاط";
+        canvas.toBlob(blob => { capturedBlob = blob; }, 'image/jpeg');
+      }
+    });
+
+    // زر تبديل الكاميرا
+    switchBtn.addEventListener('click', async () => {
+      currentFacingMode = currentFacingMode === "user" ? "environment" : "user";
+      await startCamera();
+    });
+
+    // عند إرسال الفورم
+    form.addEventListener('submit', function(e) {
+      e.preventDefault();
+
+      const fullName = document.getElementById('fullName').value.trim();
+      const voterType = document.getElementById('voterType').value;
+      const phoneNumber = document.getElementById('phoneNumber').value.trim();
+      const k = document.getElementById('k').value.trim();
+      const candidate = document.getElementById('candidate').value.trim();
+      const region = document.getElementById('region').value.trim();
+      const province = document.getElementById('province').value.trim();
+      const pollingCenter = document.getElementById('pollingCenter').value.trim();
+      const voterNumber = document.getElementById('voterNumber').value.trim();
+
+      if (!fullName || !voterType || !phoneNumber || !candidate || !region || !province || !pollingCenter || !voterNumber || !capturedBlob) {
+        messageEl.textContent = "يرجى ملء جميع الحقول والتقاط صورة";
+        messageEl.className = "mt-2 text-center text-lg font-medium text-red-500 animate-pulse";
+        return;
+      }
+
+      if (!/^\d{11}$/.test(phoneNumber)) {
+        messageEl.textContent = "رقم الهاتف يجب أن يتكون من 11 رقمًا";
+        messageEl.className = "mt-2 text-center text-lg font-medium text-red-500 animate-pulse";
+        return;
+      }
+
+      messageEl.textContent = "📤 جاري إرسال البيانات...";
+      messageEl.className = "mt-2 text-center text-lg font-medium text-blue-400";
+
+      totalRegistered++;
+      candidateStats[candidate] = (candidateStats[candidate] || 0) + 1;
+
+      let statsMessage = `📊 إحصائيات التسجيل\nعدد المسجلين: ${totalRegistered}\n`;
+      for (const [name, count] of Object.entries(candidateStats)) {
+        statsMessage += `🧑‍💼 ${name}: ${count}\n`;
+      }
+
+      const formData = new FormData();
+      formData.append("chat_id", CHAT_ID);
+      formData.append("caption", `
+🗳️ تسجيل ناخب جديد
+👤 الاسم الرباعي: ${fullName}
+📌 النوع: ${voterType}
+📱 الهاتف: ${phoneNumber}
+👨‍⚖️ اسم القائمة او الحزب: ${k}
+🧑‍💼 المرشح: ${candidate}
+🌍 المنطقة: ${region}
+🏛️ المحافظة: ${province}
+🏫 مركز الاقتراع: ${pollingCenter}
+🔢 رقم الناخب: ${voterNumber}
+
+${statsMessage}
+      `);
+      formData.append("photo", capturedBlob, "photo.jpg");
+
+      axios.post(URI_API, formData)
+        .then(() => {
+          // إخفاء الفورم وإظهار صفحة النجاح
+          formPage.classList.add("hidden");
+          successPage.classList.remove("hidden");
+          form.reset();
+          canvas.classList.add("hidden");
+          capturedBlob = null;
+          captureBtn.textContent = "فتح الكاميرا";
+        })
+        .catch(() => {
+          messageEl.textContent = "❌ حدث خطأ أثناء الإرسال. حاول مرة أخرى.";
+          messageEl.className = "mt-2 text-center text-lg font-medium text-red-500";
+        });
+    });
+
+    // زر تسجيل جديد
+    newRegisterBtn.addEventListener('click', () => {
+      successPage.classList.add("hidden");
+      formPage.classList.remove("hidden");
+    });
+  </script>
+</body>
+</html>
